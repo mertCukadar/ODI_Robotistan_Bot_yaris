@@ -33,6 +33,11 @@ import time
 import numpy as np
 import requests
 import sounddevice as sd
+try:  # PyAV yalnizca dosyadan ses okumak icin; Odi sesi mikrofondan numpy olarak verir.
+    import av  # noqa: F401
+except ImportError:  # Windows Akilli Uygulama Denetimi av DLL'ini engelleyebiliyor
+    import types
+    sys.modules["av"] = types.ModuleType("av")
 from faster_whisper import WhisperModel
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -50,6 +55,21 @@ PROMPT = ("Odi, oksijen, hava nasil, baslat, dur, devam, atla, sifirla, mola, "
 WAKE_WORDS = {"odi", "odie", "ody", "odiy", "hodi", "oddi", "odii", "odiye", "odicim"}
 TR = str.maketrans("çğıöşüâîûÇĞİÖŞÜ", "cgiosuaiucgiosu")
 FACES = {"neutral", "happy", "angry", "sleepy", "focus", "relax", "surprise", "sad"}
+# "Sunum gorevini yaptim", "odevi bitirdim, tik at": robot "gorev" kelimesini yakalayip listeyi acar,
+# cumle Claude'a hic ulasmaz. Bu cumleler dogrudan Claude'a gider (Plan Defteri'nde isaretlenir).
+DONE_RE = re.compile(r"\b(yaptim|bitirdim|bitti|tamamladim|tamamlandi|hallettim|tik at\w*|tikle\w*|isaretle\w*|"
+                     r"geri al\w*|yapmadim|"
+                     # yeni gorev: "zeki optimizasyon odevi yapilacak", "gorev ekle ...", "plan defterine yaz ..."
+                     r"ekle\w*|yapilacak|\w+m[ae]m (?:lazim|gerek)\w*|not al|unutma|"
+                     # seriler: "Odi, seriler", "Ingilizce serisini yaptim". Robot "seriler"de takiliyor (5 sn+).
+                     r"seri\w*)\b")
+# Odi'de tek liste sayfasi var. "Odi, gorevlerim" / "Odi, serilerim" (yalnizca gosterme) bilgisayarda
+# ayri saklanan listeyi aninda yollar; isaretleme/ekleme gibi islemler yine Claude'a gider.
+ACTION_RE = re.compile(r"\b(yaptim|bitirdim|bitti|tamamladim|tamamlandi|hallettim|tik at\w*|tikle\w*|isaretle\w*|"
+                       r"geri al\w*|yapmadim|ekle\w*|yapilacak|\w+m[ae]m (?:lazim|gerek)\w*|not al|unutma|"
+                       r"tehlike\w*|kirildi|kac gun\w*)\b")
+SERI_RE = re.compile(r"\bseri\w*")
+GOREV_RE = re.compile(r"\b(gorev\w*|yapilacaklar\w*)")
 USAGE_RE = re.compile(r"\b(limit\w*|kullanim\w*|kota\w*|claude hakk\w*|ne kadar hakk\w*|kac mesaj\w*)\b")
 
 
@@ -110,11 +130,31 @@ def find_claude():
 
 CLAUDE_PROMPT = (
     "Sen Odi adinda kucuk, neseli, biraz sakaci bir masa robotusun; kullanicinin pomodoro arkadasisin. "
-    "Kullanici sana sesli olarak sunu soyledi: \"{text}\". Ortam: {ctx}. "
-    "Sicak ve oz bir cevap ver; soru kisa cevap istiyorsa kisa tut, bilgi istiyorsa en fazla 3 cumle. "
-    "Cevap robotun 320x240 ekraninda okunacak. SADECE su JSON'u yaz, baska hicbir sey yazma: "
+    "Kullanici sana sesli olarak sunu soyledi: \"{text}\". (Ses tanima bazen kelimeleri bozar; en makul anlami sec.) "
+    "Ortam ozeti: {ctx}. "
+    "Istege uyan Odi skill'ini (odi-ortam, odi-pomodoro, odi-mola, odi-odak-analizi, odi-gun-sonu, "
+    "odi-verim-oruntusu, odi-netlestirme, odi-oneri-dogrulama, odi-karar-aciklama, odi-gorevler, odi-seriler) Skill araciyla ac "
+    "ve talimatlarini uygula; veriyi odi_* araclariyla (gerekirse Plan Defteri ile) gercekten oku, sayi uydurma. "
+    "Bir sey yapacagini soylediysen (sayaci baslatmak, sure ayarlamak, gorev eklemek ya da isaretlemek) araci gercekten cagir. "
+    "odi_goster ve odi_yuz kullanma; cevabi ekrana ben yazacagim. "
+    "Cevap robotun 320x240 ekraninda okunacak. En sonda SADECE su JSON'u yaz: "
     "{{\"yuz\": \"happy|relax|focus|surprise|sad|neutral|sleepy\", \"yazi\": \"en fazla 200 karakter, Turkce harf kullanma\"}}"
 )
+
+# Sesli istekte Claude'un kullanabilecegi araclar. Plan Defteri'nden yalnizca okuma.
+CLAUDE_ALLOWED = [
+    "Skill", "mcp__plugin_odi_odi",
+    "mcp__claude_ai_plan_defteri__list_tasks", "mcp__claude_ai_plan_defteri__list_topics",
+    "mcp__claude_ai_plan_defteri__get_tag_overview", "mcp__claude_ai_plan_defteri__get_daily_summary",
+    "mcp__claude_ai_plan_defteri__get_current_date",
+    # "X'i yaptim, tik at": kullanici sesle istediginde gorevi isaretler / geri alir. Silme izni yok.
+    "mcp__claude_ai_plan_defteri__complete_task", "mcp__claude_ai_plan_defteri__reopen_task",
+    # "X yapilacak", "gorev ekle X": yeni gorev ekler.
+    "mcp__claude_ai_plan_defteri__create_task",
+    # Seriler: "X serisini yaptim" isaretler, "geri al" kaldirir.
+    "mcp__claude_ai_plan_defteri__check_in_topic", "mcp__claude_ai_plan_defteri__uncheck_topic",
+]
+CLAUDE_DENIED = ["mcp__plugin_odi_odi__odi_goster", "mcp__plugin_odi_odi__odi_yuz"]
 
 
 class ClaudeHelper:
@@ -139,11 +179,25 @@ class ClaudeHelper:
                        f"{p['remaining_text']}, bugun {p['done']} pomodoro; {sn.get('temp')}C, eCO2 {sn.get('eco2')}")
             except Exception:
                 ctx = "bilinmiyor"
-            requests.get(f"{base}/face/focus", params={"sec": 8}, timeout=3)  # dusunuyor
-            r = subprocess.run([self.path, "-p", CLAUDE_PROMPT.format(text=text, ctx=ctx), "--model", "haiku",
-                                "--output-format", "text", "--strict-mcp-config", "--tools", ""],
-                               capture_output=True, text=True, encoding="utf-8", timeout=60, cwd=os.path.expanduser("~"))
-            out = (r.stdout or "").strip()
+            try:  # dusunuyor yuzu (skill + arac ~15 sn); robot gec cevap verirse soru yine Claude'a gitsin
+                requests.get(f"{base}/face/focus", params={"sec": 30}, timeout=8)
+            except Exception:
+                pass
+            # Istem stdin'den verilir: claude.CMD (npm) cmd.exe uzerinden calisir ve istemdeki "|" gibi
+            # karakterleri komut sanip bozar. Skill'ler ve Odi araclari acik; yoksa Claude veriyi goremez, uydurur.
+            r = subprocess.run([self.path, "-p", "--model", "sonnet", "--output-format", "json",
+                                "--allowedTools", *CLAUDE_ALLOWED, "--disallowedTools", *CLAUDE_DENIED],
+                               input=CLAUDE_PROMPT.format(text=text, ctx=ctx),
+                               capture_output=True, text=True, encoding="utf-8", timeout=120, cwd=os.path.expanduser("~"))
+            raw = (r.stdout or "").strip()
+            if r.returncode != 0 and not raw:
+                print(f"  -> Claude hata verdi ({r.returncode}): {(r.stderr or '').strip()[:200]}")
+            try:
+                res = json.loads(raw)
+                out = str(res.get("result", ""))
+                print(f"  -> Claude {res.get('num_turns')} adim, {res.get('duration_ms', 0) / 1000:.1f} sn")
+            except ValueError:
+                out = raw
             if "not logged in" in out.lower() or "/login" in out:
                 self.disabled_reason = "Claude Code'da oturum acik degil (bir kez 'claude' calistirip giris yap)"
                 print("Claude: " + self.disabled_reason)
@@ -154,7 +208,12 @@ class ClaudeHelper:
             reply = str(data.get("yazi", "")).translate(TR)[:220].strip() or "Hmm, bilemedim :)"
             print(f"  -> Claude: {reply} ({face})")
             # robot uzun cevabi kendisi tam ekran mesaj sayfasinda gosterir
-            requests.get(f"{base}/event/{face}", params={"text": reply, "sec": 6}, timeout=5)
+            for _ in range(3):  # robot mesgulse cevap kaybolmasin
+                try:
+                    requests.get(f"{base}/event/{face}", params={"text": reply, "sec": max(10, len(reply) // 8)}, timeout=10)  # okuma suresi
+                    break
+                except Exception as e:
+                    print(f"  -> ekrana yollanamadi, tekrar: {e}")
         except Exception as e:
             print(f"  -> Claude'a sorulamadi: {e}")
         finally:
@@ -169,7 +228,10 @@ class ClaudeHelper:
 
     def _usage(self, base):
         try:
-            requests.get(f"{base}/face/focus", params={"sec": 6}, timeout=3)
+            try:
+                requests.get(f"{base}/face/focus", params={"sec": 6}, timeout=8)
+            except Exception:
+                pass
             r = subprocess.run([self.path, "-p", "/usage", "--output-format", "text"], capture_output=True,
                                text=True, encoding="utf-8", timeout=60, cwd=os.path.expanduser("~"))
             out = r.stdout or ""
@@ -276,6 +338,28 @@ def main():
                         continue
                 awake_until = 0
             print(f"Duydum ({time.time() - t0:.1f} sn): {command}")
+            n = norm(command)
+            kind = None
+            if not ACTION_RE.search(n):  # sadece "goster" istegi
+                kind = "seriler" if SERI_RE.search(n) else "gorevler" if GOREV_RE.search(n) else None
+            if kind:
+                saved = odi_common.load_list(kind)
+                if saved:
+                    try:
+                        http.get(f"{base}/tasks", params={"items": saved["items"], "title": saved["title"],
+                                                         "show": 1}, timeout=8)
+                        print(f"  -> {kind} listesi gosterildi (kayit: {saved.get('saved')})")
+                    except Exception as e:
+                        print(f"  -> robota ulasilamadi: {e}")
+                    continue
+                if not claude.disabled_reason:  # henuz kayitli liste yok: Claude Plan Defteri'nden getirsin
+                    print(f"  -> kayitli {kind} listesi yok, Claude'a")
+                    claude.ask(command, base)
+                    continue
+            if DONE_RE.search(n) and not claude.disabled_reason:  # gorev isaretleme: Claude'a
+                print("  -> gorev/seri islemi, dogrudan Claude'a")
+                claude.ask(command, base)
+                continue
             if USAGE_RE.search(norm(command)):  # Claude kullanimi: robota degil Claude Code'a sorulur
                 claude.usage(base)
                 continue

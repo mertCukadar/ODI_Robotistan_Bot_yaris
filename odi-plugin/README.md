@@ -40,6 +40,7 @@ Claude aboneliginizle calisir.
 | `odi-karar-aciklama` | S14: "Hangi skill'i neden sectin?" (yarisma demosu) |
 | `odi-netlestirme` | S10: belirsiz istekte tek netlestirme sorusu |
 | `odi-gorevler` | "Gorevlerimi Odi'de goster" (Plan Defteri ya da baska liste) |
+| `odi-seriler` | "Serilerim", "Ingilizce serisini yaptim" (Plan Defteri aliskanlik serileri) |
 
 **Goz ve kulak (istege bagli, `companion/`):** Bu bilgisayarin kamerasi ve
 mikrofonuyla calisir.

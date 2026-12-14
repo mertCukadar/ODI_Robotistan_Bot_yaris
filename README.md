@@ -15,7 +15,7 @@ Built for the Arduino UNO Q Türkiye Innovation Project Competition. Odi speaks 
 |---|---|
 | `apocal/` | The Arduino App Lab app. `sketch/` runs on the STM32 (screen, face, timer, sensors, Wi-Fi screen). `python/main.py` runs on the Linux side (network API, daily log, break coach). `assets/` is the web control page |
 | `board/` | Small Wi-Fi helper service that runs on the board |
-| `odi-plugin/` | Claude Code plugin: an MCP server with 13 tools, and 11 skills |
+| `odi-plugin/` | Claude Code plugin: an MCP server with 13 tools, and 12 skills |
 | `odi-plugin/companion/` | PC programs: the Ear (`dinle.py`, speech), the Eye (`gor.py`, camera) and the desktop app (`odi_app.py`) |
 | `kasa/` | 3D-printed enclosure: OpenSCAD source, STL files and print notes |
 | `deploy.sh` | Copies the app to the board over SSH and starts it |
@@ -74,7 +74,10 @@ python odi-plugin/companion/odi_app.py
 
 ## Privacy and security
 
-- Camera and microphone are processed on your computer with MediaPipe and faster-whisper. By default, speech that is not addressed to "Odi" is ignored. When a command is not recognized by the robot, its text is sent to Claude together with the timer state, temperature and eCO2 reading. No audio or images are sent.
+- Camera and microphone are processed on your computer with MediaPipe and faster-whisper. No audio or images are sent.
+- By default, speech that is not addressed to "Odi" is ignored. Commands the robot does not know, and commands about tasks or streaks, are sent as text to Claude together with the timer state and room readings. Claude can then read Odi's data with the plugin tools.
+- If you connected the Plan Defteri planner to your Claude account, voice commands can read your tasks and streaks, add a task, and mark items as done or not done. They cannot delete anything.
+- The "Skill'ler" tab of the desktop app reads your recent local Claude Code logs to show which skills were used. It does not send them anywhere.
 - The robot's network API on port 7000 has **no password**. Use Odi only on a network you trust and do not open this port to the internet.
 - Wi-Fi passwords are typed on the robot's screen and are not written to its logs.
 

@@ -10,6 +10,7 @@ Bulunan adres ~/.odi/config.json'a kaydedilir.
 import json
 import os
 import socket
+import time
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -105,6 +106,37 @@ def save_config(**kw):
     with open(CONFIG, "w", encoding="utf-8") as f:
         json.dump(cfg, f, indent=2)
     return cfg
+
+
+# Odi'de tek liste sayfasi var; gorevler ve seriler ayri ayri burada saklanir ki
+# "Odi, gorevlerim" / "Odi, serilerim" her biri kendi listesini acsin.
+LISTS = os.path.join(HOME, "listeler.json")
+
+
+def list_kind(title):
+    """Liste basligindan turunu cikarir: 'seriler' ya da 'gorevler'."""
+    t = (title or "").lower().translate(str.maketrans("çğıöşü", "cgiosu"))
+    return "seriler" if "seri" in t else "gorevler"
+
+
+def save_list(kind, items, title):
+    try:
+        with open(LISTS, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        data = {}
+    data[kind] = {"items": items, "title": title, "saved": time.strftime("%Y-%m-%d %H:%M")}
+    os.makedirs(HOME, exist_ok=True)
+    with open(LISTS, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+
+
+def load_list(kind):
+    try:
+        with open(LISTS, encoding="utf-8") as f:
+            return json.load(f).get(kind)
+    except (OSError, ValueError):
+        return None
 
 
 def get(host, path, params=None, timeout=5):

@@ -128,7 +128,9 @@ def t_gorevler(gorevler: list = None, baslik: str = "Gorevler", goster: bool = T
         if text:
             lines.append(("+" if done else "-") + text)
     r = call("/tasks", {"items": "\n".join(lines), "title": baslik, "show": 1 if goster else 0}, timeout=12)
-    shown = "gosteriliyor" if goster else "kaydedildi (gostermek icin 'Odi, gorevlerim' ya da odi_ekran gorevler)"
+    kind = odi.list_kind(baslik)  # "Serilerim" -> seriler, digerleri -> gorevler
+    odi.save_list(kind, "\n".join(lines), baslik)  # sesli "gorevlerim"/"serilerim" kendi listesini acsin
+    shown = "gosteriliyor" if goster else f"kaydedildi (gostermek icin 'Odi, {'serilerim' if kind == 'seriler' else 'gorevlerim'}')"
     return (f"{len(lines)} gorev Odi'ye yollandi, {shown}. Ekranda en fazla 7 satir gorunur; aciklar ustte. "
             f"Robot cevabi: {r}")
 

@@ -151,11 +151,14 @@ def face_icon(size=64, color=C_ACCENT):
 
 
 # ---------- uygulama ----------
+VOICE_RE = re.compile(r'sesli olarak sunu soyledi: "(.*?)"')
+
+
 class OdiApp:
     def __init__(self):
         self.root = tk.Tk()
         self.root.title("Odi")
-        self.root.geometry("860x600")
+        self.root.geometry("1120x780")
         self.root.minsize(760, 520)
         self.root.configure(bg=C_BG)
         self.root.protocol("WM_DELETE_WINDOW", self.hide)
@@ -310,22 +313,96 @@ class OdiApp:
         self.cb_auto.bind("<<ComboboxSelected>>", self._auto_topic_changed)
 
     # ----- Skill'ler -----
+    TOOL_INFO = {
+        "odi_durum": "sayac, sensorler, yuz, masada misin",
+        "odi_pomodoro": "sayaci baslat / durdur / atla",
+        "odi_sureler": "calisma ve mola sureleri",
+        "odi_goster": "ekrana yazi + yuz ifadesi",
+        "odi_yuz": "yalnizca yuz ifadesi",
+        "odi_gorev": "sayac ekraninda gorev etiketi",
+        "odi_gorevler": "gorev listesini robota yollar",
+        "odi_ekran": "robotun ekran sayfasini degistirir",
+        "odi_rapor": "gun sonu raporunu ekranda gosterir",
+        "odi_gecmis": "gunluk defter (pomodoro, mola, hava...)",
+        "odi_bul": "Odi'yi agda bulur",
+        "odi_duyular": "goz ve kulagi baslatir / durdurur",
+        "odi_ayarlar": "goz ve kulak ayarlari",
+    }
+    STOP = set("ile icin gibi bir bu ya da ve veya ama mi mu ne kadar daha cok her once sonra olan "
+               "kullan kullanilir istek isteklerde dediginde sordugunda odi odinin odiye robot robotun "
+               "kullanici kullanicinin bana beni ben sen".split())
+
+    @staticmethod
+    def _ascii(s):
+        tr = str.maketrans("çğıöşüÇĞİÖŞÜâîû", "cgiosuCGIOSUaiu")
+        return s.translate(tr).lower()
+
+    def _stems(self, text):
+        words = re.findall(r"[a-z0-9]+", self._ascii(text))
+        return {w[:5] for w in words if len(w) >= 3 and w not in self.STOP}
+
     def _build_skills(self):
         t = self.tab_skills
-        c = self.card(t, "Claude'un Odi icin kullandigi skill'ler")
+        c = self.card(t, "Skill'ler nasil calisir?")
         c.pack(fill="both", expand=True, padx=4, pady=4)
-        ttk.Label(c, text="Skill'ler Claude uygulamasinda calisir: Claude'a dogal dille yaz, uygun skill'i kendisi "
-                          "secer. Robota sesle 'Odi, ...' diye soylenen kisa komutlar ise skill'siz, robotun "
-                          "kendisinde calisir.", style="Muted.TLabel", wraplength=780, justify="left").pack(anchor="w")
+        flow = ("  1 Cumle  ->  2 Claude butun skill ACIKLAMALARINA bakar  ->  3 En uygun skill secilir  ->  "
+                "4 Skill'in TALIMATI yuklenir  ->  5 Odi ARACLARI cagrilir  ->  6 Robot: sayac / ekran / yuz")
+        tk.Label(c, text=flow, bg=C_BG, fg=C_ACCENT, font=("Segoe UI Semibold", 10), anchor="w",
+                 justify="left", padx=8, pady=6).pack(fill="x", pady=(6, 0))
+        ttk.Label(c, text="Claude ilk anda yalnizca her skill'in adini ve aciklamasini gorur. Talimatin tamamini "
+                          "ancak o skill'i secince okur. Soldan bir skill sec; asagida bir cumle deneyebilir ve "
+                          "Claude'un gercek secimlerini canli izleyebilirsin.",
+                  style="Muted.TLabel", wraplength=1100, justify="left").pack(anchor="w", pady=(4, 0))
+
         body = ttk.Frame(c, style="Card.TFrame")
         body.pack(fill="both", expand=True, pady=(8, 0))
-        self.lb_skills = tk.Listbox(body, width=26, bg=C_BG, fg=C_TEXT, selectbackground=C_ACCENT,
+        left = ttk.Frame(body, style="Card.TFrame")
+        left.pack(side="left", fill="y")
+        self.lb_skills = tk.Listbox(left, width=28, bg=C_BG, fg=C_TEXT, selectbackground=C_ACCENT,
                                     selectforeground="#111", borderwidth=0, highlightthickness=0,
-                                    font=("Segoe UI", 10))
-        self.lb_skills.pack(side="left", fill="y")
+                                    font=("Segoe UI", 10), exportselection=False)
+        self.lb_skills.pack(fill="y", expand=True)
+        ttk.Button(left, text="Skill dosyasini ac", command=self._open_skill_file).pack(fill="x", pady=(6, 0))
         self.tx_skill = tk.Text(body, wrap="word", bg=C_BG, fg=C_TEXT, borderwidth=0, padx=10, pady=8,
-                                font=("Segoe UI", 10))
+                                font=("Segoe UI", 10), height=14)
         self.tx_skill.pack(side="left", fill="both", expand=True, padx=(8, 0))
+
+        bottom = ttk.Frame(c, style="Card.TFrame")
+        bottom.pack(fill="x", pady=(8, 0))
+        bottom.columnconfigure(0, weight=1, uniform="b")
+        bottom.columnconfigure(1, weight=1, uniform="b")
+
+        d = ttk.Frame(bottom, style="Card.TFrame")
+        d.grid(row=0, column=0, sticky="nsew", padx=(0, 4))
+        ttk.Label(d, text="Dene: bu cumle hangi skill'in aciklamasina uyuyor?", style="H.TLabel").pack(anchor="w")
+        row = ttk.Frame(d, style="Card.TFrame")
+        row.pack(fill="x", pady=(4, 0))
+        self.e_try = ttk.Entry(row)
+        self.e_try.pack(side="left", fill="x", expand=True)
+        self.e_try.bind("<Return>", lambda _e: self._try_sentence())
+        ttk.Button(row, text="Eslestir", style="Accent.TButton", command=self._try_sentence).pack(side="left", padx=(6, 0))
+        self.tx_try = tk.Text(d, wrap="word", bg=C_BG, fg=C_TEXT, borderwidth=0, padx=8, pady=6,
+                              font=("Segoe UI", 10), height=7)
+        self.tx_try.pack(fill="both", expand=True, pady=(4, 0))
+        self._set_text(self.tx_try, "Ornek: 'oda havasi nasil, pencere acayim mi?' yaz ve Enter'a bas.\n\n"
+                                    "Bu basit bir benzetim: cumledeki kelimeleri skill aciklamalariyla karsilastirir. "
+                                    "Claude anlami da dikkate alir, ama mantik ayni.")
+
+        lv = ttk.Frame(bottom, style="Card.TFrame")
+        lv.grid(row=0, column=1, sticky="nsew", padx=(4, 0))
+        ttk.Label(lv, text="Canli: Claude'un gercek skill secimleri", style="H.TLabel").pack(anchor="w")
+        ttk.Label(lv, text="Claude Code'a (yazili ya da 'Odi, ...' ile sesli) soru sordukca burada gorunur.",
+                  style="Muted.TLabel").pack(anchor="w")
+        self.tx_live = tk.Text(lv, wrap="word", bg=C_BG, fg=C_TEXT, borderwidth=0, padx=8, pady=6,
+                               font=("Consolas", 9), height=8)
+        self.tx_live.pack(fill="both", expand=True, pady=(4, 0))
+        for w in (self.tx_skill, self.tx_try, self.tx_live):
+            w.tag_configure("h", foreground=C_ACCENT, font=("Segoe UI Semibold", 12))
+            w.tag_configure("m", foreground=C_MUTED)
+            w.tag_configure("a", foreground=C_ACCENT)
+            w.tag_configure("ok", foreground=C_OK)
+            w.tag_configure("q", foreground="#9ecbff", font=("Segoe UI", 10, "italic"))
+
         self.skills = self._load_skills()
         for s in self.skills:
             self.lb_skills.insert("end", s["title"])
@@ -333,23 +410,49 @@ class OdiApp:
         if self.skills:
             self.lb_skills.selection_set(0)
             self._show_skill()
+        self._live_sig = None
+        self.root.after(1500, self._refresh_live)
 
     def _load_skills(self):
         out = []
-        for path in sorted(glob.glob(os.path.join(ROOT, "skills", "*", "SKILL.md"))):
+        paths = sorted(glob.glob(os.path.join(ROOT, "skills", "*", "SKILL.md")))
+        names = [os.path.basename(os.path.dirname(p)) for p in paths]
+        for path in paths:
             with open(path, encoding="utf-8") as f:
                 txt = f.read()
-            m = re.match(r"---\s*\nname:\s*(.+?)\s*\ndescription:\s*(.+?)\n---", txt, re.S)
+            m = re.match(r"---\s*\nname:\s*(.+?)\s*\ndescription:\s*(.+?)\n---\s*\n(.*)", txt, re.S)
             if not m:
                 continue
-            name, desc = m.group(1).strip(), m.group(2).strip()
-            code = re.search(r"\((S\d\d)\)", txt)
-            examples = [e for e in re.findall(r'"([^"]{6,60})"', desc) if " " in e]
-            heads = [re.sub(r"^\d+[.)]\s*", "", h) for h in re.findall(r"^##\s+(.+)$", txt, re.M)]
-            # "Ne yapar": aciklamanin ornek cumlelerden onceki kismi
+            name, desc, body = m.group(1).strip(), m.group(2).strip(), m.group(3)
+            code = re.search(r"\b(S\d\d)\b", body)
+            examples = [e for e in re.findall(r'"([^"]{6,70})"', desc) if " " in e]
+            heads = [re.sub(r"^\d+[.)]\s*", "", h) for h in re.findall(r"^##\s+(.+)$", body, re.M)]
             what = re.split(r"(?<=[a-z\)])\.\s+", desc, maxsplit=1)[0].strip().rstrip(".") + "."
-            out.append({"name": name, "title": name + (f"  ({code.group(1)})" if code else ""),
-                        "desc": what or desc, "examples": examples, "steps": heads})
+            tools = sorted(set(re.findall(r"\bodi_[a-z_]+\b", body)), key=lambda x: body.index(x))
+            related = []
+            for other in names:
+                if other == name:
+                    continue
+                mm = re.search(r"([^.\n]*\b" + re.escape(other) + r"\b[^.\n]*)", desc)
+                if mm:
+                    related.append((other, mm.group(1).strip(" -")))
+                elif re.search(r"\b" + re.escape(other) + r"\b", body):
+                    related.append((other, ""))
+            out.append({"name": name, "path": path, "code": code.group(1) if code else "",
+                        "title": name + (f"  ({code.group(1)})" if code else ""), "full_desc": desc,
+                        "desc": what or desc, "examples": examples, "steps": heads, "tools": tools,
+                        "related": related, "words": len(body.split()), "stems": self._stems(desc),
+                        "ex_stems": self._stems(" ".join(examples))})
+        # Katalog kodu dosyada yazmiyorsa karar-aciklama'daki tablodan al (| S01 | ... | odi-ortam |)
+        codes = {}
+        for s in out:
+            with open(s["path"], encoding="utf-8") as f:
+                for code, nm in re.findall(r"^\|\s*(S\d\d)\s*\|[^|\n]*\|\s*(odi-[a-z-]+)\s*\|", f.read(), re.M):
+                    codes.setdefault(nm, code)
+        for s in out:
+            if not s["code"] and s["name"] in codes:
+                s["code"] = codes[s["name"]]
+                s["title"] = f"{s['name']}  ({s['code']})"
         return out
 
     def _show_skill(self, _e=None):
@@ -360,19 +463,197 @@ class OdiApp:
         tx = self.tx_skill
         tx.configure(state="normal")
         tx.delete("1.0", "end")
-        tx.tag_configure("h", foreground=C_ACCENT, font=("Segoe UI Semibold", 12))
-        tx.tag_configure("m", foreground=C_MUTED)
-        tx.insert("end", s["name"] + "\n", "h")
-        tx.insert("end", "\nNe yapar\n", "m")
+        tx.insert("end", s["name"] + ("   " + s["code"] if s["code"] else "") + "\n", "h")
         tx.insert("end", s["desc"] + "\n")
+        tx.insert("end", "\n1) Claude'un ilk anda gordugu aciklama  (secim buna gore yapilir)\n", "a")
+        tx.insert("end", s["full_desc"] + "\n", "q")
         if s["examples"]:
-            tx.insert("end", "\nClaude'a soyle (ornek)\n", "m")
+            tx.insert("end", "\n2) Bu skill'i tetikleyen ornek cumleler\n", "a")
             for ex in s["examples"][:8]:
-                tx.insert("end", f"  - {ex}\n")
-        if s["steps"]:
-            tx.insert("end", "\nAdimlari\n", "m")
-            for i, h in enumerate(s["steps"], 1):
-                tx.insert("end", f"  {i}. {h}\n")
+                tx.insert("end", f"   • {ex}\n")
+        tx.insert("end", f"\n3) Secilince yuklenen talimat  (~{s['words']} kelime)\n", "a")
+        for i, h in enumerate(s["steps"], 1):
+            tx.insert("end", f"   {i}. {h}\n")
+        if s["tools"]:
+            tx.insert("end", "\n4) Cagirdigi Odi araclari\n", "a")
+            for tl in s["tools"]:
+                tx.insert("end", f"   {tl:<14}", "ok")
+                tx.insert("end", f" {self.TOOL_INFO.get(tl, '')}\n")
+        if s["related"]:
+            tx.insert("end", "\n5) Diger skill'lerle iliskisi\n", "a")
+            for other, why in s["related"]:
+                tx.insert("end", f"   → {other}", "ok")
+                tx.insert("end", (f": {why}" if why else "  (talimatta adi geciyor)") + "\n")
+        tx.configure(state="disabled")
+
+    def _open_skill_file(self):
+        sel = self.lb_skills.curselection()
+        if not sel:
+            return
+        path = self.skills[sel[0]]["path"]
+        try:
+            subprocess.Popen(["notepad.exe", path])
+        except Exception:
+            try:
+                os.startfile(path)
+            except Exception as e:
+                messagebox.showerror("Odi", f"Dosya acilamadi: {e}")
+
+    def _try_sentence(self):
+        text = self.e_try.get().strip()
+        if not text:
+            return
+        q = self._stems(text)
+        scored = []
+        for s in self.skills:
+            hit = q & s["stems"]
+            ex_hit = q & s["ex_stems"]
+            score = len(hit) + len(ex_hit)
+            if score:
+                scored.append((score, s, sorted(hit | ex_hit)))
+        scored.sort(key=lambda x: -x[0])
+        tx = self.tx_try
+        tx.configure(state="normal")
+        tx.delete("1.0", "end")
+        tx.insert("end", f"“{text}”\n", "q")
+        if not scored:
+            tx.insert("end", "\nHicbir aciklamayla ortak kelime yok. Claude burada muhtemelen Odi skill'i "
+                             "kullanmaz ya da once netlestirme sorusu sorar (odi-netlestirme).\n", "m")
+        for i, (sc, s, words) in enumerate(scored[:3]):
+            tag = "ok" if i == 0 else None
+            tx.insert("end", f"\n{i + 1}. {s['name']}", tag)
+            tx.insert("end", f"   puan {sc}\n", "m")
+            tx.insert("end", "   ortak kelimeler: " + ", ".join(words) + "\n", "m")
+        if scored:
+            tx.insert("end", "\nAyni cumleyi Claude'a yaz; gercek secimi sagdaki canli panelde gor.\n", "m")
+        tx.configure(state="disabled")
+        for i, s in enumerate(self.skills):
+            if scored and s is scored[0][1]:
+                self.lb_skills.selection_clear(0, "end")
+                self.lb_skills.selection_set(i)
+                self.lb_skills.see(i)
+                self._show_skill()
+
+    # Claude Code oturum kayitlari: ~/.claude/projects/*/*.jsonl
+    def _claude_dirs(self):
+        base = os.environ.get("CLAUDE_CONFIG_DIR") or os.path.join(os.path.expanduser("~"), ".claude")
+        return glob.glob(os.path.join(base, "projects", "*", "*.jsonl"))
+
+    @staticmethod
+    def _iter_tool_uses(obj):
+        if isinstance(obj, dict):
+            if obj.get("type") == "tool_use":
+                yield obj
+            for v in obj.values():
+                yield from OdiApp._iter_tool_uses(v)
+        elif isinstance(obj, list):
+            for v in obj:
+                yield from OdiApp._iter_tool_uses(v)
+
+    @staticmethod
+    def _user_text(msg):
+        c = (msg or {}).get("content")
+        if isinstance(c, str):
+            return c
+        if isinstance(c, list):
+            parts = [p.get("text", "") for p in c if isinstance(p, dict) and p.get("type") == "text"]
+            if any(isinstance(p, dict) and p.get("type") == "tool_result" for p in c):
+                return None
+            return " ".join(parts) if parts else None
+        return None
+
+    def _read_turns(self):
+        # Her sesli soru ayri bir Claude oturumu (ayri dosya) acar; bu yuzden son 20 dosyaya bakilir.
+        files = sorted(self._claude_dirs(), key=lambda p: os.path.getmtime(p), reverse=True)[:20]
+        cutoff = time.time() - 12 * 3600
+        turns = []
+        for path in files:
+            if os.path.getmtime(path) < cutoff:
+                continue
+            try:
+                with open(path, "rb") as f:
+                    f.seek(0, 2)
+                    size = f.tell()
+                    f.seek(max(0, size - 600_000))
+                    raw = f.read().decode("utf-8", "replace").splitlines()
+            except Exception:
+                continue
+            cur = None
+            for line in raw:
+                try:
+                    e = json.loads(line)
+                except Exception:
+                    continue
+                ts = e.get("timestamp") or ""
+                if e.get("type") == "user":
+                    if e.get("isMeta"):  # skill talimati yuklenirken eklenen mesaj; yeni soru degil
+                        continue
+                    txt = self._user_text(e.get("message"))
+                    if txt and not txt.startswith("<") and not txt.startswith("Base directory for this skill"):
+                        q = " ".join(txt.split())
+                        m = VOICE_RE.search(q)  # kulaktan gelen istem: sadece soylenen cumleyi goster
+                        q = ("(sesli) Odi, " + m.group(1)) if m else q
+                        cur = {"ts": ts, "q": q[:70], "skills": [], "tools": []}
+                        turns.append(cur)
+                    continue
+                if e.get("type") != "assistant" or cur is None:
+                    continue
+                for tu in self._iter_tool_uses(e.get("message")):
+                    name = tu.get("name", "")
+                    inp = tu.get("input") or {}
+                    if name == "Skill":
+                        sk = str(inp.get("skill") or inp.get("command") or inp.get("name") or "?")
+                        sk = sk.split(":")[-1]
+                        if sk not in cur["skills"]:
+                            cur["skills"].append(sk)
+                    elif "odi_" in name:
+                        tl = name.split("__")[-1]
+                        if not cur["tools"] or cur["tools"][-1] != tl:
+                            cur["tools"].append(tl)
+        turns = [t for t in turns if t["skills"] or t["tools"]]
+        turns.sort(key=lambda t: t["ts"])
+        return turns[-8:]
+
+    @staticmethod
+    def _local_hm(ts):
+        try:
+            from datetime import datetime
+            return datetime.fromisoformat(ts.replace("Z", "+00:00")).astimezone().strftime("%H:%M")
+        except Exception:
+            return "--:--"
+
+    def _refresh_live(self):
+        def work():
+            try:
+                turns = self._read_turns()
+            except Exception as e:
+                turns = e
+            self.root.after(0, lambda: self._render_live(turns))
+        threading.Thread(target=work, daemon=True).start()
+        self.root.after(3000, self._refresh_live)
+
+    def _render_live(self, turns):
+        sig = repr(turns)
+        if sig == self._live_sig:
+            return
+        self._live_sig = sig
+        tx = self.tx_live
+        tx.configure(state="normal")
+        tx.delete("1.0", "end")
+        if isinstance(turns, Exception):
+            tx.insert("end", f"Claude kayitlari okunamadi: {turns}\n", "m")
+        elif not turns:
+            tx.insert("end", "Henuz Odi ile ilgili bir Claude istegi yok.\n"
+                             "Claude Code'a ornegin 'oda havasi nasil?' yaz.\n", "m")
+        for t in reversed(turns):
+            tx.insert("end", f"{self._local_hm(t['ts'])}  ", "m")
+            tx.insert("end", f"“{t['q']}”\n", "q")
+            tx.insert("end", "   skill : ", "m")
+            tx.insert("end", (" -> ".join(t["skills"]) if t["skills"] else "(skill'siz, dogrudan arac)") + "\n", "ok")
+            if t["tools"]:
+                tx.insert("end", "   arac  : ", "m")
+                tx.insert("end", ", ".join(t["tools"]) + "\n")
+            tx.insert("end", "\n")
         tx.configure(state="disabled")
 
     # ----- Olaylar -----
