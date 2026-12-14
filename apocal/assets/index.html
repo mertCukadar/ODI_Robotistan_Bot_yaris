@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Odi</title>
+<style>
+  :root { --bg:#101114; --card:#1b1d22; --line:#2a2d34; --text:#eceef2; --dim:#8b9099;
+          --work:#f2554a; --break:#2fbf71; --idle:#ffa21a; --cyan:#21d4f2; }
+  * { box-sizing: border-box; }
+  body { margin:0; font-family: system-ui, -apple-system, Segoe UI, sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width: 860px; margin: 0 auto; padding: 16px; }
+  header { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:14px; }
+  h1 { margin:0; font-size:28px; letter-spacing:.5px; }
+  .pill { font-size:13px; color:var(--dim); border:1px solid var(--line); border-radius:999px; padding:4px 10px; }
+  .grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap:12px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px; }
+  .card h2 { margin:0 0 10px; font-size:13px; text-transform:uppercase; letter-spacing:1px; color:var(--dim); }
+  .timer { font-size:56px; font-weight:700; font-variant-numeric: tabular-nums; line-height:1; }
+  .phase { font-weight:600; margin-bottom:6px; }
+  .bar { height:8px; background:var(--line); border-radius:4px; overflow:hidden; margin:10px 0 12px; }
+  .bar i { display:block; height:100%; width:0; background:var(--work); transition: width .8s ease; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; }
+  button { background:#2a2d34; color:var(--text); border:0; border-radius:10px; padding:9px 13px; font-size:14px; cursor:pointer; }
+  button:hover { background:#353943; }
+  button.main { background:var(--work); }
+  input { background:#121317; color:var(--text); border:1px solid var(--line); border-radius:10px; padding:9px; font-size:14px; min-width:0; }
+  .sens { display:grid; grid-template-columns: 1fr 1fr; gap:8px; }
+  .sens div { background:#15171b; border-radius:10px; padding:10px; }
+  .sens b { display:block; font-size:22px; }
+  .sens span { font-size:12px; color:var(--dim); }
+  .good { color: var(--break); } .warn { color: var(--idle); } .bad { color: var(--work); }
+  .chart { display:flex; align-items:flex-end; gap:8px; height:120px; padding-top:14px; }
+  .chart div { flex:1; text-align:center; font-size:11px; color:var(--dim); display:flex; flex-direction:column; justify-content:flex-end; height:100%; }
+  .chart i { display:block; background:var(--break); border-radius:6px 6px 0 0; min-height:2px; transition: height .8s ease; }
+  .chart div.today i { background:var(--work); }
+  .face { font-size:46px; text-align:center; margin:4px 0 8px; }
+  .muted { color:var(--dim); font-size:13px; }
+  #toast { position:fixed; left:50%; bottom:16px; transform:translateX(-50%); background:#2a2d34; padding:8px 14px; border-radius:10px; opacity:0; transition:opacity .3s; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Odi</h1>
+    <span class="pill" id="meta">baglaniyor...</span>
+  </header>
+
+  <div class="grid">
+    <section class="card">
+      <h2>Pomodoro</h2>
+      <div class="phase" id="phase">-</div>
+      <div class="timer" id="timer">--:--</div>
+      <div class="bar"><i id="prog"></i></div>
+      <div class="row">
+        <button class="main" onclick="cmd('toggle')" id="mainBtn">Basla</button>
+        <button onclick="cmd('skip')">Atla</button>
+        <button onclick="cmd('reset')">Sifirla</button>
+      </div>
+      <p class="muted" id="task">Gorev yok</p>
+    </section>
+
+    <section class="card">
+      <h2>Ortam</h2>
+      <div class="sens">
+        <div><b id="t">-</b><span>Sicaklik</span></div>
+        <div><b id="h">-</b><span>Nem</span></div>
+        <div><b id="co2">-</b><span>eCO2 (tahmini)</span></div>
+        <div><b id="light">-</b><span>Isik (ham)</span></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Odi</h2>
+      <div class="face" id="face">🙂</div>
+      <div class="row">
+        <button onclick="face('happy')">Mutlu</button>
+        <button onclick="face('surprise')">Sasirt</button>
+        <button onclick="face('relax')">Rahat</button>
+        <button onclick="ui('sleep')">Uyut</button>
+        <button onclick="ui('wake')">Uyandir</button>
+      </div>
+      <p class="muted" id="present">-</p>
+    </section>
+
+    <section class="card">
+      <h2>Bu hafta</h2>
+      <div class="chart" id="chart"></div>
+      <p class="muted" id="streak">-</p>
+    </section>
+
+    <section class="card">
+      <h2>Gorev</h2>
+      <div class="row">
+        <input id="taskName" placeholder="Konu (ornek: Ingilizce)" maxlength="12" style="flex:2">
+        <input id="taskTarget" type="number" min="1" max="20" value="3" style="width:70px">
+        <button onclick="setTask()">Kur</button>
+        <button onclick="clearTask()">Kaldir</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Odi'ye soyle</h2>
+      <div class="row">
+        <input id="say" placeholder="oksijen, kalan sure, merhaba..." style="flex:1">
+        <button onclick="hear()">Gonder</button>
+      </div>
+      <p class="muted">Ekrana yazdirmak icin: <a href="#" onclick="sayIt();return false" style="color:var(--cyan)">ekrana yaz</a></p>
+    </section>
+  </div>
+</main>
+<div id="toast"></div>
+<script>
+  const FACES = {neutral:'🙂', happy:'😄', angry:'😠', sleepy:'😴', focus:'🧐', relax:'😌', surprise:'😮', sad:'😢'};
+  const PHASES = {idle:'Hazir', work:'Calisma', short_break:'Kisa mola', long_break:'Uzun mola'};
+  const $ = id => document.getElementById(id);
+  const api = async (p) => (await fetch(p)).json();
+  function toast(t) { const el = $('toast'); el.textContent = t; el.style.opacity = 1; setTimeout(() => el.style.opacity = 0, 1600); }
+  async function cmd(a) { await api('/cmd/' + a); refresh(); }
+  async function face(f) { await api('/face/' + f + '?sec=4'); toast('Yuz: ' + f); }
+  async function ui(n) { await api('/ui/' + n); toast(n === 'sleep' ? 'Odi uyuyor' : 'Odi uyandi'); }
+  async function setTask() { const n = $('taskName').value.trim(); if (!n) return; await api('/task?name=' + encodeURIComponent(n) + '&target=' + $('taskTarget').value); toast('Gorev kuruldu'); refresh(); }
+  async function clearTask() { await api('/task?name='); toast('Gorev kaldirildi'); refresh(); }
+  async function hear() { const t = $('say').value.trim(); if (!t) return; const r = await api('/hear?text=' + encodeURIComponent(t)); toast(r.ok ? 'Odi anladi' : 'Odi anlamadi'); }
+  async function sayIt() { const t = $('say').value.trim(); if (!t) return; await api('/say?text=' + encodeURIComponent(t)); toast('Ekranda'); }
+  const cls = (v, g, w) => v == null ? '' : (v < g ? 'good' : v < w ? 'warn' : 'bad');
+
+  async function refresh() {
+    try {
+      const s = await api('/status');
+      const p = s.pomodoro, sn = s.sensors;
+      $('meta').textContent = (s.time || '') + (s.wifi && s.wifi.ip ? ' · ' + s.wifi.ip : '');
+      $('phase').textContent = (PHASES[p.phase] || p.phase) + (p.phase !== 'idle' && !p.running ? ' (durdu)' : '');
+      $('timer').textContent = p.remaining_text;
+      const total = (p.phase === 'work' ? p.config.work : p.phase === 'short_break' ? p.config.short : p.phase === 'long_break' ? p.config.long : p.config.work) * 60;
+      const pr = $('prog'); pr.style.width = (p.phase === 'idle' ? 0 : 100 * (1 - p.remaining_sec / total)) + '%';
+      pr.style.background = p.phase === 'work' ? 'var(--work)' : 'var(--break)';
+      $('mainBtn').textContent = p.phase === 'idle' ? 'Basla' : p.running ? 'Dur' : 'Devam';
+      $('task').textContent = s.task ? `Gorev: ${s.task.name} ${Math.min(s.task.done, s.task.target)}/${s.task.target}` : 'Gorev yok';
+      $('t').textContent = sn.temp != null ? sn.temp.toFixed(1) + '°C' : '-';
+      $('h').textContent = sn.hum != null ? Math.round(sn.hum) + '%' : '-';
+      const c = $('co2'); c.textContent = sn.eco2 != null ? sn.eco2 + ' ppm' : '-'; c.className = cls(sn.eco2, 800, 1200);
+      $('light').textContent = sn.light != null ? sn.light : '-';
+      $('face').textContent = s.asleep ? '😴' : (FACES[s.mood] || '🙂');
+      $('present').textContent = s.asleep ? 'Uyuyor' : s.present ? 'Masada biri var' : 'Masada kimse yok';
+    } catch (e) { $('meta').textContent = 'baglanti yok'; }
+  }
+
+  async function loadStats() {
+    try {
+      const parts = (await api('/stats')).packed.split(';');
+      const days = parts[0].split(','), vals = parts[1].split(',').map(Number);
+      const max = Math.max(4, ...vals);
+      $('chart').innerHTML = days.map((d, i) =>
+        `<div class="${i === 6 ? 'today' : ''}">${vals[i] || ''}<i style="height:${100 * vals[i] / max}%"></i>${d}</div>`).join('');
+      $('streak').textContent = `Seri: ${parts[2]} gun · Bugun: ${parts[4]} dk odak, ${parts[3]} pomodoro`;
+    } catch (e) {}
+  }
+
+  refresh(); loadStats();
+  setInterval(refresh, 2000);
+  setInterval(loadStats, 60000);
+</script>
+</body>
+</html>

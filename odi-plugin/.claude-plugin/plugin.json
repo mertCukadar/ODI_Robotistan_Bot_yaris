@@ -1,0 +1,11 @@
+{
+  "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
+  "name": "odi",
+  "version": "0.5.1",
+  "description": "Odi pomodoro masa robotunu Claude'a baglar: pomodoro, ortam sensorleri, yuz ifadeleri, gunluk ozet ve bilgisayarin kamera/mikrofonuyla goz-kulak.",
+  "author": {
+    "name": "Mert Kaan Cukadar"
+  },
+  "keywords": ["odi", "pomodoro", "robot", "arduino", "uno-q"],
+  "skills": ["./skills/"]
+}

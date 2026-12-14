@@ -1,0 +1,17 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "odi-robot",
+  "owner": {
+    "name": "Mert Kaan Cukadar"
+  },
+  "metadata": {
+    "description": "Odi pomodoro masa robotu icin Claude eklentisi"
+  },
+  "plugins": [
+    {
+      "name": "odi",
+      "source": "./odi-plugin",
+      "description": "Odi pomodoro masa robotu: pomodoro, sensorler, yuz ifadeleri, gunluk ozet, goz ve kulak."
+    }
+  ]
+}

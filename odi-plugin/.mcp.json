@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "odi": {
+      "command": "python",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/server/odi_mcp.py"]
+    }
+  }
+}

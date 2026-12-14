@@ -1,0 +1,11 @@
+[Unit]
+Description=Odi Wi-Fi yardimcisi
+After=NetworkManager.service
+
+[Service]
+ExecStart=/usr/bin/python3 /opt/odi/odi_net.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

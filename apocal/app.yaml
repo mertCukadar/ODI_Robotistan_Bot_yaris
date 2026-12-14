@@ -1,0 +1,5 @@
+name: Odi
+icon: 🍅
+description: Pomodoro masaüstü robotu - maskot yüzü, sensörler, ağdan sesli komut
+bricks:
+  - arduino:web_ui
